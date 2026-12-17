@@ -78,8 +78,6 @@ try {
 
     $haveScript = Test-Path -LiteralPath $localScriptPath -PathType Leaf
 
-    Write-Info 'Проверка обновлений...'
-
     $remoteVersion = Get-RemoteVersion
 
     $needFetch = (
