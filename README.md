@@ -91,8 +91,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 - PowerShell 5.1 (есть в Windows по умолчанию) или новее.
 - Доступ в интернет (для загрузки файлов пакета из репозитория).
 
-Git, Python, Visual Studio и прочее **не требуются**.
-
 ---
 
 ## Как пользоваться
