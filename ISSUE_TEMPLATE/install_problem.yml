@@ -1,0 +1,76 @@
+name: Проблема с установкой
+description: Команда не запускается, ошибка PowerShell, файлы не копируются, установщик не находит игру
+title: "[Установка] "
+labels: ["install"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Перед созданием Issue убедитесь, что игра и лаунчер закрыты.
+        Установщик проверяет запущенные процессы WAKFU и отказывается работать, если они есть.
+
+  - type: input
+    id: version
+    attributes:
+      label: Версия русификатора
+      placeholder: "0.1"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Версия Windows
+      description: Вывод команды `winver` (например, «Windows 10 22H2» или «Windows 11 23H2»).
+      placeholder: "Windows 10 22H2"
+    validations:
+      required: true
+
+  - type: input
+    id: powershell
+    attributes:
+      label: Версия PowerShell
+      description: Вывод `$PSVersionTable.PSVersion` в окне PowerShell.
+      placeholder: "5.1"
+    validations:
+      required: false
+
+  - type: dropdown
+    id: step
+    attributes:
+      label: На каком шаге проблема
+      options:
+        - Команда irm install.ps1 | iex не запускается
+        - Ошибка скачивания файлов
+        - Установщик не находит игру
+        - Ошибка при копировании перевода или шрифтов
+        - Ошибка проверки после установки
+        - Ошибка при восстановлении оригиналов
+        - Другое
+    validations:
+      required: true
+
+  - type: textarea
+    id: error_text
+    attributes:
+      label: Текст ошибки
+      description: Скопируйте полностью всё, что вывелось в окне PowerShell — от первой до последней строки.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Дополнительно
+      description: Что уже пробовали, где установлена игра (путь), другие подробности.
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Скриншот
+      description: Приложите скриншот окна PowerShell с ошибкой.
+    validations:
+      required: false
