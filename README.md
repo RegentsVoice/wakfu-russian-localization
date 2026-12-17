@@ -9,7 +9,7 @@ Russian localization for the WAKFU client.
 [![Лицензия кода](https://img.shields.io/badge/лицензия-MIT-green)](LICENSE)
 
 > Все права на игру WAKFU и её оригинальные ресурсы принадлежат Ankama Games.
-> Проект не связан с Ankama. Подробности — в [NOTICE.md](NOTICE.md).
+> Проект не связан с Ankama. Подробности — в [NOTICE](NOTICE.md).
 
 ---
 
