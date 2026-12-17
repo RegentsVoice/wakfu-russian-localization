@@ -1,0 +1,32 @@
+name: Предложение
+description: Идея, улучшение, новый перевод, изменение поведения установщика
+title: "[Идея] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Опишите идею как можно конкретнее — что бы вы хотели изменить или добавить.
+
+  - type: textarea
+    id: idea
+    attributes:
+      label: Что вы предлагаете
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Зачем это нужно
+      description: Какую проблему решает предложение.
+    validations:
+      required: false
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Альтернативы
+      description: Если пробовали что-то ещё — расскажите.
+    validations:
+      required: false
