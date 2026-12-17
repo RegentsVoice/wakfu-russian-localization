@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 
-$repo   = 'RegentsVoice/wakfu-russian-localization'
+$repo = 'RegentsVoice/wakfu-russian-localization'
 $branch = 'main'
-$base   = "https://raw.githubusercontent.com/$repo/$branch"
-$local  = Join-Path $env:LOCALAPPDATA 'WakfuRuLocalization'
+$base = "https://raw.githubusercontent.com/$repo/$branch"
+$local = Join-Path $env:LOCALAPPDATA 'WakfuRuLocalization'
 
 $files = @(
     'script.ps1',
@@ -31,7 +31,7 @@ function Write-Success {
     Write-Host $Message -ForegroundColor Green
 }
 
-function Write-Warning {
+function Write-LocalWarning {
     param([string]$Message)
     Write-Host $Message -ForegroundColor Yellow
 }
@@ -46,12 +46,11 @@ function Get-RemoteVersion {
         $response = Invoke-WebRequest `
             -Uri "$base/app/version" `
             -UseBasicParsing `
-            -ErrorAction Stop
+            -TimeoutSec 15
 
         return $response.Content.Trim().TrimStart([char]0xFEFF)
     }
     catch {
-        Write-Warning "Не удалось проверить обновления: $($_.Exception.Message)"
         return $null
     }
 }
@@ -61,141 +60,133 @@ try {
         [Net.ServicePointManager]::SecurityProtocol -bor `
         [Net.SecurityProtocolType]::Tls12
 
-    if (-not (Test-Path -LiteralPath $local -PathType Container)) {
+    if (-not (Test-Path $local)) {
         New-Item -ItemType Directory -Path $local -Force | Out-Null
     }
 
-    $localVersionPath = Join-Path $local 'app\version'
-    $localScriptPath  = Join-Path $local 'script.ps1'
+    $localVersionPath = Join-Path $local 'app/version'
+    $localScriptPath = Join-Path $local 'script.ps1'
 
     $localVersion = $null
 
-    if (Test-Path -LiteralPath $localVersionPath -PathType Leaf) {
-        $localVersion = (
-            Get-Content -LiteralPath $localVersionPath -Raw
-        ).Trim().TrimStart([char]0xFEFF)
+    if (Test-Path $localVersionPath) {
+        $localVersion = (Get-Content $localVersionPath -Raw -ErrorAction SilentlyContinue).Trim()
     }
 
-    $haveScript = Test-Path -LiteralPath $localScriptPath -PathType Leaf
+    $hasLocalPackage = (
+        (Test-Path $localScriptPath) -and
+        (Test-Path $localVersionPath)
+    )
 
     $remoteVersion = Get-RemoteVersion
 
-    $needFetch = (
-        (-not $haveScript) -or
-        (-not $localVersion) -or
-        ($remoteVersion -and ($remoteVersion -ne $localVersion))
+    $needDownload = (
+        -not $hasLocalPackage -or
+        (
+            $remoteVersion -and
+            $localVersion -ne $remoteVersion
+        )
     )
 
-    if ($needFetch) {
-
+    if ($needDownload) {
         if ($remoteVersion) {
-            if ($localVersion) {
-                Write-Host "Текущая версия русификатора: $localVersion." -ForegroundColor Gray
-                Write-Info "Доступна новая версия: $remoteVersion."
-                Write-Info 'Загрузка обновления...'
-            }
-            else {
-                Write-Info "Доступна версия русификатора: $remoteVersion."
-                Write-Info "Загрузка пакета ($($files.Count) файлов)..."
-            }
+            Write-Info "Доступна версия русификатора: $remoteVersion."
         }
-        else {
-            Write-Info "Загрузка пакета ($($files.Count) файлов)..."
-        }
+
+        Write-Info "Загрузка пакета ($($files.Count) файлов)..."
 
         New-Item -ItemType Directory -Path $temp -Force | Out-Null
 
         $downloaded = 0
 
         foreach ($file in $files) {
-            $destination = Join-Path $temp ($file -replace '/', '\')
-            $directory = Split-Path -Parent $destination
+            $downloaded++
 
-            if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+            $destination = Join-Path $temp $file
+            $directory = Split-Path $destination -Parent
+
+            if (-not (Test-Path $directory)) {
                 New-Item -ItemType Directory -Path $directory -Force | Out-Null
             }
+
+            Write-Host "[$downloaded/$($files.Count)] $file" -ForegroundColor Gray
 
             Invoke-WebRequest `
                 -Uri "$base/$file" `
                 -OutFile $destination `
                 -UseBasicParsing `
-                -ErrorAction Stop
-
-            if (-not (Test-Path -LiteralPath $destination -PathType Leaf)) {
-                throw "Не удалось загрузить файл: $file"
-            }
-
-            $downloaded++
-
-            Write-Host "[$downloaded/$($files.Count)] $file" -ForegroundColor Gray
+                -TimeoutSec 60
         }
 
-        foreach ($required in @('script.ps1', 'app\version')) {
-            $path = Join-Path $temp $required
+        $stagedScript = Join-Path $temp 'script.ps1'
+        $stagedVersionPath = Join-Path $temp 'app/version'
 
-            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-                throw "Отсутствует обязательный файл: $required"
-            }
+        if (-not (Test-Path $stagedScript)) {
+            throw 'В загруженном пакете отсутствует script.ps1.'
         }
 
-        $stagedVersion = (
-            Get-Content -LiteralPath (Join-Path $temp 'app\version') -Raw
-        ).Trim().TrimStart([char]0xFEFF)
+        if (-not (Test-Path $stagedVersionPath)) {
+            throw 'В загруженном пакете отсутствует app/version.'
+        }
+
+        $stagedVersion = (Get-Content $stagedVersionPath -Raw).Trim()
+
+        if (-not $stagedVersion) {
+            throw 'Не удалось определить версию загруженного пакета.'
+        }
 
         if ($remoteVersion -and $stagedVersion -ne $remoteVersion) {
-            throw 'Версия загруженного пакета не совпадает с версией GitHub.'
+            throw "Версия загруженного пакета ($stagedVersion) не совпадает с версией репозитория ($remoteVersion)."
         }
 
         foreach ($file in $files) {
-            $source = Join-Path $temp ($file -replace '/', '\')
-            $destination = Join-Path $local ($file -replace '/', '\')
-            $directory = Split-Path -Parent $destination
+            $source = Join-Path $temp $file
+            $destination = Join-Path $local $file
+            $directory = Split-Path $destination -Parent
 
-            if (-not (Test-Path -LiteralPath $directory -PathType Container)) {
+            if (-not (Test-Path $directory)) {
                 New-Item -ItemType Directory -Path $directory -Force | Out-Null
             }
 
-            Copy-Item `
-                -LiteralPath $source `
-                -Destination $destination `
-                -Force
+            Copy-Item -Path $source -Destination $destination -Force
         }
 
         Write-Success "Пакет версии $stagedVersion успешно загружен."
     }
 
-    if (-not (Test-Path -LiteralPath $localScriptPath -PathType Leaf)) {
-        throw 'Не найден основной файл script.ps1.'
+    if (-not (Test-Path $localScriptPath)) {
+        throw 'Основной скрипт не найден. Не удалось подготовить пакет русификатора.'
     }
 
     Write-Host ''
     Write-Info 'Запуск Wakfu Russian Localization...'
     Write-Host ''
 
-    if ($PSVersionTable.PSEdition -eq 'Core') {
+    if ($PSVersionTable.PSVersion.Major -ge 6) {
         $engine = (Get-Process -Id $PID).Path
     }
     else {
         $engine = Join-Path $PSHOME 'powershell.exe'
     }
 
-    if (-not (Test-Path -LiteralPath $engine -PathType Leaf)) {
-        throw "Не найден исполняемый файл PowerShell: $engine"
+    if (-not (Test-Path $engine)) {
+        throw "Не удалось найти исполняемый файл PowerShell: $engine"
     }
 
     & $engine -NoProfile -ExecutionPolicy Bypass -File $localScriptPath
 
     $exitCode = $LASTEXITCODE
 
-    if ($exitCode -ne 0) {
-        Write-Failure "Основной скрипт завершился с ошибкой (код $exitCode)."
+    if ($null -ne $exitCode -and $exitCode -ne 0) {
+        throw "Основной скрипт завершился с кодом ошибки $exitCode."
     }
 }
 catch {
-    Write-Failure "Ошибка установки: $($_.Exception.Message)"
+    Write-Host ''
+    Write-Failure "Ошибка: $($_.Exception.Message)"
 }
 finally {
-    if (Test-Path -LiteralPath $temp) {
-        Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path $temp) {
+        Remove-Item $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
