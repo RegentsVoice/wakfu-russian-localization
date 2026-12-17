@@ -1,4 +1,3 @@
-```powershell
 $ErrorActionPreference = 'Stop'
 
 $repo   = 'RegentsVoice/wakfu-russian-localization'
@@ -198,4 +197,3 @@ finally {
         Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-```
