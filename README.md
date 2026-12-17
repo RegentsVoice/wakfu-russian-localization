@@ -34,7 +34,7 @@ Russian localization for the WAKFU client.
 описания заклинаний и характеристик, подсказки и системные сообщения на русский язык,
 а также устанавливает шрифты с поддержкой кириллицы.
 
-Русификатор **не изменяет** игровую логику, баланс, графику или звук — только текст
+Русификатор **не изменяет** игровую логику, графику или звук — только текст
 и шрифты. Файлы игры, которые не затронуты переводом, остаются как есть.
 
 ---
@@ -60,7 +60,7 @@ Russian localization for the WAKFU client.
 одну команду:
 
 ```powershell
-irm https://raw.githubusercontent.com/<user>/wakfu-ru/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1 | iex
 ```
 
 Что произойдёт:
@@ -81,7 +81,7 @@ irm https://raw.githubusercontent.com/<user>/wakfu-ru/main/install.ps1 | iex
 Если команда выше не выполняется из-за политики запуска скриптов, используйте:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/<user>/wakfu-ru/main/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1 | iex"
 ```
 
 ### Требования
@@ -201,7 +201,7 @@ irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/ma
 Если утеряна и резервная копия, а русификатор установлен — восстановить оригиналы
 автоматически не получится. Установщик откажется что-либо делать и сообщит об этом,
 чтобы не перезаписать и без того изменённые файлы. В этом случае оригиналы нужно
-восстановить через переустановку или проверку целостности игры в лаунчере WAKFU.
+восстановить через переустановку или проверку целостности игры в лаунчере WAKFU или Steam.
 
 ---
 
@@ -238,29 +238,8 @@ irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/ma
   а установщик обновляет файлы игры, сохраняя прежнюю резервную копию
   оригиналов.
 
-### Схема версионирования
-
-Проект находится в стадии `0.x`:
-
-- **`0.x`** — до стабильного релиза. Возможны изменения в поведении скриптов
-  и структуре пакета.
-- **`1.0`** — первый стабильный релиз.
-
-Минорная версия (`0.1` → `0.2`) увеличивается при любом заметном изменении
-перевода или скриптов.
-
-### Как выпустить новую версию (для сопровождающего)
-
-1. Обновите перевод или шрифты в `app/contents/…`.
-2. Увеличьте число в `app/version` (`0.1` → `0.2`).
-3. Закоммитьте и запушьте в `main` (по желанию — поставьте тег `v0.2`
-   и оформите Release на GitHub с описанием изменений).
-
-Пользователю достаточно повторить ту же команду — он увидит сообщение
-«Доступно обновление: 0.1 -> 0.2».
-
 ---
-
+  
 ## Лицензия и права
 
 - **Код** (`install.ps1`, `script.ps1`) — лицензия **MIT**
