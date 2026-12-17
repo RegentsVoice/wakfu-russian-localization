@@ -151,7 +151,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubus
 Когда в репозитории выходит новая версия, достаточно повторить ту же команду:
 
 ```powershell
-irm https://raw.githubusercontent.com/<user>/wakfu-ru/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1 | iex
 ```
 
 Загрузчик увидит, что версия в репозитории отличается от локальной, перекачает
