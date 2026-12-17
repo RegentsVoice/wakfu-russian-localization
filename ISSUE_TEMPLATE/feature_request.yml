@@ -1,32 +1,79 @@
-name: Предложение
-description: Идея, улучшение, новый перевод, изменение поведения установщика
-title: "[Идея] "
-labels: ["enhancement"]
+
+name: "Предложение по улучшению"
+description: "Новая функция, улучшение перевода или изменение работы русификатора"
+title: "[Предложение] "
+labels:
+  - enhancement
+
 body:
   - type: markdown
     attributes:
       value: |
-        Опишите идею как можно конкретнее — что бы вы хотели изменить или добавить.
+        Спасибо за идею!
 
-  - type: textarea
-    id: idea
+        Опишите предложение как можно подробнее. Это поможет оценить его полезность и понять, как лучше реализовать.
+
+  - type: dropdown
+    id: category
     attributes:
-      label: Что вы предлагаете
+      label: Категория предложения
+      description: К чему относится ваше предложение?
+      options:
+        - Новая функция
+        - Улучшение интерфейса
+        - Улучшение перевода
+        - Изменение работы установщика
+        - Обновление системы обновлений
+        - Другое
     validations:
       required: true
 
   - type: textarea
-    id: why
+    id: idea
     attributes:
-      label: Зачем это нужно
-      description: Какую проблему решает предложение.
+      label: Что вы предлагаете?
+      description: Опишите идею или желаемое изменение.
+      placeholder: |
+        Например:
+        Добавить возможность выбора папки установки русификатора...
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Какую проблему это решит?
+      description: Расскажите, почему существующего функционала недостаточно.
+      placeholder: |
+        Например:
+        Сейчас приходится вручную выполнять несколько действий...
+    validations:
+      required: false
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Как это должно работать?
+      description: Опишите желаемый результат или пример реализации.
+      placeholder: |
+        Например:
+        В настройках появится отдельный переключатель...
     validations:
       required: false
 
   - type: textarea
     id: alternatives
     attributes:
-      label: Альтернативы
-      description: Если пробовали что-то ещё — расскажите.
+      label: Рассмотренные альтернативы
+      description: Есть ли другие способы решить эту задачу?
+      placeholder: Опишите другие варианты, если они есть.
+    validations:
+      required: false
+
+  - type: textarea
+    id: additional
+    attributes:
+      label: Дополнительная информация
+      description: Ссылки, изображения, примеры или другие материалы.
     validations:
       required: false
