@@ -266,7 +266,7 @@ irm https://raw.githubusercontent.com/<user>/wakfu-ru/main/install.ps1 | iex
 ## Лицензия и права
 
 - **Код** (`install.ps1`, `script.ps1`) — лицензия **MIT**
-  (файл [LICENSE-CODE](LICENSE)).
+  (файл [LICENSE](LICENSE-CODE)).
 - **Перевод и шрифты** — фанатская работа сообщества, распространяется
   бесплатно для личного некоммерческого использования. Исключительные права
   на оригинальный текст и ресурсы WAKFU принадлежат **Ankama Games**
