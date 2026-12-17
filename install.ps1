@@ -175,10 +175,14 @@ try {
     Write-Host ''
 
     if ($PSVersionTable.PSEdition -eq 'Core') {
-        $engine = Join-Path $PSHOME 'pwsh.exe'
+        $engine = (Get-Process -Id $PID).Path
     }
     else {
         $engine = Join-Path $PSHOME 'powershell.exe'
+    }
+
+    if (-not (Test-Path -LiteralPath $engine -PathType Leaf)) {
+        throw "Не найден исполняемый файл PowerShell: $engine"
     }
 
     & $engine -NoProfile -ExecutionPolicy Bypass -File $localScriptPath
