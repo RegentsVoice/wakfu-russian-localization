@@ -70,7 +70,6 @@ try {
     $localScriptPath  = Join-Path $local 'script.ps1'
 
     $localVersion = $null
-    $remoteVersion = $null
 
     if (Test-Path -LiteralPath $localVersionPath -PathType Leaf) {
         $localVersion = (
@@ -166,9 +165,6 @@ try {
         }
 
         Write-Success "Пакет версии $stagedVersion успешно загружен."
-    }
-    else {
-        Write-Success "Текущая версия русификатора: $localVersion. Обновление не требуется."
     }
 
     if (-not (Test-Path -LiteralPath $localScriptPath -PathType Leaf)) {
