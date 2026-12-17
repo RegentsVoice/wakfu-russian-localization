@@ -1,0 +1,58 @@
+name: Ошибка в переводе
+description: Непереведённый текст, опечатка, неверный перевод
+title: "[Перевод] "
+labels: ["translation"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Спасибо, что помогаете улучшить перевод!
+        Пожалуйста, заполните поля ниже — это ускорит исправление.
+
+  - type: input
+    id: version
+    attributes:
+      label: Версия русификатора
+      description: Отображается в меню установщика при запуске (строка «Версия пакета: …») или в `.wakfu-russian-state.json` (поле `Version`).
+      placeholder: "0.1"
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_wrong
+    attributes:
+      label: Что не так
+      description: Опишите, что вы видите и как должно быть. Если это опечатка — как правильно.
+      placeholder: |
+        Сейчас: «Атакующий команда уходит…»
+        Должно быть: «Атакующая команда уходит…»
+    validations:
+      required: true
+
+  - type: input
+    id: where
+    attributes:
+      label: Где встречается
+      description: Окно, раздел интерфейса, задание, диалог, предмет, описание заклинания и т. п.
+      placeholder: "Поле боя, сообщение по центру экрана"
+    validations:
+      required: true
+
+  - type: input
+    id: key
+    attributes:
+      label: Строка из texts_en.properties (если известна)
+      description: |
+        Файл лежит в `%LOCALAPPDATA%\WakfuRuLocalization\app\contents\i18n\texts_en.properties`.
+        Формат: `ключ=перевод`.
+      placeholder: 'battleground.00.team.score.att.winning=<b color="22AD86">Атакующая команда уходит…</b>'
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Скриншот
+      description: Перетащите изображение сюда или вставьте из буфера обмена.
+    validations:
+      required: false
