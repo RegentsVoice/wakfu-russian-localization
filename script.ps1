@@ -341,8 +341,31 @@ function Assert-BackupDirectory {
     return $full
 }
 
+function Remove-OriginalBackup {
+    param([string]$Root, [string]$BackupDir)
+    $dir = Assert-BackupDirectory $Root $BackupDir
+    $pending = New-Object System.Collections.Generic.Stack[string]
+    $pending.Push($dir)
+    while ($pending.Count -gt 0) {
+        $current = $pending.Pop()
+        foreach ($entry in Get-ChildItem -LiteralPath $current -Force -ErrorAction Stop) {
+            if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+                throw 'Резервная папка содержит ссылку. Удаление остановлено.'
+            }
+            if ($entry.PSIsContainer) { $pending.Push($entry.FullName) }
+        }
+    }
+    Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction Stop
+}
+
 function New-OriginalBackup([hashtable]$Paths) {
-    $dir = Join-Path $Paths.Root ($BackupPrefix + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    $dir = Join-Path $Paths.Root $BackupPrefix
+    if (Test-Path -LiteralPath $dir) {
+        if (Test-Path -LiteralPath (Join-Path $dir '.restored') -PathType Leaf) {
+            Remove-OriginalBackup $Paths.Root $dir
+        }
+        else { throw "Резервная папка уже существует: $dir. Она сохранена." }
+    }
     New-Item -ItemType Directory -Path $dir | Out-Null
     New-Item -ItemType File -Path (Join-Path $dir '.incomplete') | Out-Null
     Copy-Item -LiteralPath $Paths.I18nJar -Destination (Join-Path $dir 'i18n_en.jar')
@@ -508,7 +531,7 @@ try {
         '0' { Write-Status Info 'Выход.' }
         '1' {
             Assert-WakfuIsClosed $GamePath
-            Write-OperationProgress 'Подготовка резервной копии' 5
+            Write-OperationProgress 'Проверка резервной копии' 5
             $backup = $state
             if ($backup) { $null = Assert-BackupDirectory $GamePath $backup.BackupDirectory }
             else {
@@ -520,7 +543,8 @@ try {
                 elseif ($installed) { throw 'Перевод установлен, но резервная копия не найдена. Установка остановлена.' }
                 else { $backup = New-OriginalBackup $paths }
             }
-            Invoke-FileTransaction $paths {
+            $updating = [bool]$state -or [bool]$legacy
+            $installAction = {
                 Write-OperationProgress 'Установка текста' 30
                 Copy-Item -LiteralPath $sourceTexts -Destination $paths.Texts -Force
                 Set-ZipEntries $paths.I18nJar @{ 'texts_en.properties' = $sourceTexts }
@@ -537,6 +561,20 @@ try {
                 if (-not (Test-RussianInstalled $paths $sourceTexts $sourceFonts)) { throw 'Контрольные суммы не совпали.' }
                 Save-InstallState $paths $backup $packageVersion
             }
+            if ($updating) {
+                try { & $installAction }
+                catch {
+                    $failure = $_
+                    Write-Status Warning 'Обновление прервано. Восстанавливаем оригиналы из существующей копии.'
+                    try {
+                        Restore-OriginalFiles $paths $backup
+                        Remove-OriginalBackup $GamePath $backup.BackupDirectory
+                    }
+                    catch { Write-Status Error "Проверьте резервную копию: $($backup.BackupDirectory)" }
+                    throw $failure
+                }
+            }
+            else { Invoke-FileTransaction $paths $installAction }
             Write-Progress -Id 2 -Activity 'WAKFU Russian Community Localization' -Completed
             Write-Status OK 'Перевод установлен.'
         }
@@ -552,12 +590,14 @@ try {
             if (-not $backup) { throw 'Резервная копия не найдена.' }
             Write-OperationProgress 'Восстановление оригиналов' 25
             Invoke-FileTransaction $paths { Restore-OriginalFiles $paths $backup }
-            try {
-                New-Item -ItemType File -Path (Join-Path $backup.BackupDirectory '.restored') -Force | Out-Null
+            try { Remove-OriginalBackup $GamePath $backup.BackupDirectory }
+            catch {
+                Write-Status Warning "Не удалось удалить резервную копию: $($backup.BackupDirectory)"
+                try { New-Item -ItemType File -Path (Join-Path $backup.BackupDirectory '.restored') -Force | Out-Null }
+                catch { Write-Status Warning 'Не удалось пометить копию как восстановленную.' }
             }
-            catch { Write-Status Warning 'Не удалось пометить копию как восстановленную.' }
             Write-Progress -Id 2 -Activity 'WAKFU Russian Community Localization' -Completed
-            Write-Status OK "Оригиналы восстановлены. Резервная копия сохранена: $($backup.BackupDirectory)"
+            Write-Status OK 'Оригиналы восстановлены.'
         }
         default { Write-Status Warning 'Неизвестный пункт меню. Изменений нет.'; exit 1 }
     }

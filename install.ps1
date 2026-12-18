@@ -215,6 +215,19 @@ function Test-LocalPackage {
     return $true
 }
 
+function Test-ActionScript {
+    $path = Join-Path $local 'script.ps1'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { return $false }
+    try {
+        $tokens = $null
+        $errors = $null
+        $source = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+        return ($errors.Count -eq 0 -and $ast.ParamBlock.Parameters.Name.VariablePath.UserPath -contains 'Action')
+    }
+    catch { return $false }
+}
+
 function Get-PackageFiles {
     param([string[]]$Names, [string]$ExpectedVersion, [switch]$ScriptOnly)
     $temp = Join-Path ([IO.Path]::GetTempPath()) ('WakfuRuLocalization_' + [guid]::NewGuid().ToString('N'))
@@ -310,15 +323,15 @@ try {
             if (-not $remoteVersion) { throw 'Пакет отсутствует или неполон. Проверьте подключение к GitHub.' }
             Get-PackageFiles -Names $files -ExpectedVersion $remoteVersion
         }
+        elseif ($remoteVersion) { Get-PackageFiles -Names @('script.ps1') -ScriptOnly }
     }
     else {
-        $canRestore = $false
-        if ($localVersion -and (Test-Path -LiteralPath (Join-Path $local 'script.ps1') -PathType Leaf)) {
-            try { $canRestore = [version]$localVersion -ge [version]'0.1.8' } catch { $canRestore = $false }
-        }
-        if (-not $canRestore -or (Test-Path -LiteralPath (Join-Path $local '.updating'))) {
-            if (-not $remoteVersion) { throw 'Для восстановления нужен обновлённый скрипт. Проверьте подключение к GitHub.' }
+        $canRestore = Test-ActionScript
+        if ($remoteVersion) {
             Get-PackageFiles -Names @('script.ps1') -ScriptOnly
+        }
+        elseif (-not $canRestore -or (Test-Path -LiteralPath (Join-Path $local '.updating'))) {
+            throw 'Для восстановления нужен обновлённый скрипт. Проверьте подключение к GitHub.'
         }
     }
     $engine = if ($PSVersionTable.PSEdition -eq 'Core') { (Get-Process -Id $PID).Path } else { Join-Path $PSHOME 'powershell.exe' }
