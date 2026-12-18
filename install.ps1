@@ -1,6 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = 'RegentsVoice/wakfu-russian-localization'
 $base = "https://raw.githubusercontent.com/$repo/main"
+$requestId = [guid]::NewGuid().ToString('N')
 $local = Join-Path $env:LOCALAPPDATA 'WakfuRuLocalization'
 $BackupPrefix = 'WAKFU_Russian_backup'
 $StateFileName = '.wakfu-russian-state.json'
@@ -191,7 +192,7 @@ function Read-InstallState([string]$Path) {
 function Get-RemoteVersion {
     try {
         $ProgressPreference = 'SilentlyContinue'
-        $response = Invoke-WebRequest -Uri "$base/app/version" -UseBasicParsing -TimeoutSec 15
+        $response = Invoke-WebRequest -Uri "$base/app/version?request=$requestId" -UseBasicParsing -TimeoutSec 15
         $content = $response.Content
         if ($content -is [byte[]]) { $content = [Text.Encoding]::UTF8.GetString($content) }
         $value = ([string]$content).Trim().TrimStart([char]0xFEFF)
@@ -241,7 +242,7 @@ function Get-PackageFiles {
             New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
             & {
                 $ProgressPreference = 'SilentlyContinue'
-                Invoke-WebRequest -Uri "$base/$file" -OutFile $destination -UseBasicParsing -TimeoutSec 60
+                Invoke-WebRequest -Uri "$base/${file}?request=$requestId" -OutFile $destination -UseBasicParsing -TimeoutSec 60
             }
         }
         if (-not $ScriptOnly -and $ExpectedVersion) {
