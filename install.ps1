@@ -141,11 +141,12 @@ function Find-WakfuGamePath {
         if ($library) { $candidates.Add((Join-Path $library 'steamapps\common\Wakfu')) }
     }
 
+    $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     $valid = @(
         $candidates |
         Where-Object { Test-WakfuGameRoot $_ } |
-        ForEach-Object { [System.IO.Path]::GetFullPath($_.Trim('"')) } |
-        Select-Object -Unique
+        ForEach-Object { [System.IO.Path]::GetFullPath($_.Trim('"')).TrimEnd([char]'\') } |
+        Where-Object { $seen.Add($_) }
     )
 
     if ($valid.Count -eq 1) {
