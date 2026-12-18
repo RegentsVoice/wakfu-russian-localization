@@ -1,7 +1,5 @@
 ﻿[CmdletBinding()]
-param(
-    [string]$GamePath
-)
+param([string]$GamePath)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -9,193 +7,97 @@ Set-StrictMode -Version Latest
 $ProductName = 'WAKFU Russian Community Localization'
 $StateFileName = '.wakfu-russian-state.json'
 $BackupPrefix = 'WAKFU_Russian_backup'
-$FontNames = @(
-    'asul.ttf',
-    'asulb.ttf',
-    'bagnard.ttf',
-    'coprgtb.ttf',
-    'coprgtl.ttf',
-    'fondamento.ttf'
-)
+$FontNames = @('asul.ttf', 'asulb.ttf', 'bagnard.ttf', 'coprgtb.ttf', 'coprgtl.ttf', 'fondamento.ttf')
 
-function Write-Step([string]$Message) {
-    Write-Host "`n==> $Message" -ForegroundColor Cyan
+function Write-Status {
+    param([ValidateSet('Info','OK','Warning','Error','Step')][string]$Kind, [string]$Message)
+    $colors = @{ Info = 'Gray'; OK = 'Green'; Warning = 'Yellow'; Error = 'Red'; Step = 'Cyan' }
+    Write-Host ("[{0}] {1}" -f $Kind, $Message) -ForegroundColor $colors[$Kind]
 }
 
 function Get-FileHashHex([string]$Path) {
-    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-        return $null
-    }
-    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToUpperInvariant()
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
 }
 
-function Get-PackageVersion {
-    param([string]$PackageRoot)
-
-    $versionFile = Join-Path $PackageRoot 'app\version'
-    if (-not (Test-Path -LiteralPath $versionFile -PathType Leaf)) {
-        return $null
-    }
-
-    $text = Get-Content -LiteralPath $versionFile -Raw -Encoding UTF8
-    if ([string]::IsNullOrWhiteSpace($text)) {
-        return $null
-    }
-
-    return $text.Trim()
+function Get-PackageVersion([string]$PackageRoot) {
+    $file = Join-Path $PackageRoot 'app\version'
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+    return (Get-Content -LiteralPath $file -Raw -Encoding UTF8).Trim()
 }
 
-function Get-ZipEntryHash {
-    param(
-        [Parameter(Mandatory=$true)][string]$ArchivePath,
-        [Parameter(Mandatory=$true)][string]$EntryName
-    )
-
+function Get-ZipHashes {
+    param([string]$ArchivePath, [string[]]$Names)
+    $hashes = @{}
     $archive = [System.IO.Compression.ZipFile]::OpenRead($ArchivePath)
     try {
-        $entry = $archive.Entries |
-            Where-Object { $_.FullName -eq $EntryName } |
-            Select-Object -First 1
-
-        if ($null -eq $entry) {
-            return $null
-        }
-
-        $stream = $entry.Open()
-        $sha = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $hashBytes = $sha.ComputeHash($stream)
-            return ([BitConverter]::ToString($hashBytes)).Replace('-', '')
-        }
-        finally {
-            $stream.Dispose()
-            $sha.Dispose()
+        foreach ($name in $Names) {
+            $entry = $archive.GetEntry($name)
+            if ($null -eq $entry) { continue }
+            $stream = $entry.Open()
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try { $hashes[$name] = ([BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '') }
+            finally { $stream.Dispose(); $sha.Dispose() }
         }
     }
-    finally {
-        $archive.Dispose()
-    }
+    finally { $archive.Dispose() }
+    return $hashes
 }
 
-function Set-ZipFileEntry {
-    param(
-        [Parameter(Mandatory=$true)][string]$ArchivePath,
-        [Parameter(Mandatory=$true)][string]$SourceFile,
-        [Parameter(Mandatory=$true)][string]$EntryName
-    )
-
-    $fileStream = [System.IO.File]::Open(
-        $ArchivePath,
-        [System.IO.FileMode]::Open,
-        [System.IO.FileAccess]::ReadWrite,
-        [System.IO.FileShare]::None
-    )
+function Set-ZipEntries {
+    param([string]$ArchivePath, [hashtable]$Entries)
+    $archive = [System.IO.Compression.ZipFile]::Open($ArchivePath, [System.IO.Compression.ZipArchiveMode]::Update)
     try {
-        $zip = New-Object System.IO.Compression.ZipArchive(
-            $fileStream,
-            [System.IO.Compression.ZipArchiveMode]::Update,
-            $false
-        )
-        try {
-            foreach ($oldEntry in @($zip.Entries | Where-Object { $_.FullName -eq $EntryName })) {
-                $oldEntry.Delete()
-            }
-
-            $newEntry = $zip.CreateEntry(
-                $EntryName,
-                [System.IO.Compression.CompressionLevel]::Optimal
-            )
-            $inputStream = [System.IO.File]::OpenRead($SourceFile)
+        foreach ($name in $Entries.Keys) {
+            $old = $archive.GetEntry($name)
+            if ($null -ne $old) { $old.Delete() }
+            $entry = $archive.CreateEntry($name, [System.IO.Compression.CompressionLevel]::Optimal)
+            $inputStream = [System.IO.File]::OpenRead($Entries[$name])
             try {
-                $outputStream = $newEntry.Open()
-                try {
-                    $inputStream.CopyTo($outputStream)
-                }
-                finally {
-                    $outputStream.Dispose()
-                }
+                $outputStream = $entry.Open()
+                try { $inputStream.CopyTo($outputStream) }
+                finally { $outputStream.Dispose() }
             }
-            finally {
-                $inputStream.Dispose()
-            }
-        }
-        finally {
-            $zip.Dispose()
+            finally { $inputStream.Dispose() }
         }
     }
-    finally {
-        $fileStream.Dispose()
-    }
+    finally { $archive.Dispose() }
 }
 
 function Get-InstallPaths {
     param([string]$Root)
-
     return @{
-        Root      = $Root
-        Contents  = (Join-Path $Root 'contents')
-        I18nDir   = (Join-Path $Root 'contents\i18n')
-        GuiDir    = (Join-Path $Root 'contents\gui_jar')
-        I18nJar   = (Join-Path $Root 'contents\i18n\i18n_en.jar')
-        GuiJar    = (Join-Path $Root 'contents\gui_jar\gui.jar')
-        Texts     = (Join-Path $Root 'contents\i18n\texts_en.properties')
-        FontsDir  = (Join-Path $Root 'contents\gui_jar\theme\fonts')
+        Root = $Root
+        I18nJar = (Join-Path $Root 'contents\i18n\i18n_en.jar')
+        GuiJar = (Join-Path $Root 'contents\gui_jar\gui.jar')
+        Texts = (Join-Path $Root 'contents\i18n\texts_en.properties')
+        FontsDir = (Join-Path $Root 'contents\gui_jar\theme\fonts')
         StateFile = (Join-Path $Root $StateFileName)
     }
 }
 
 function Test-RussianInstalled {
-    param(
-        [hashtable]$Paths,
-        [string]$SourceTexts,
-        [string]$SourceFonts
-    )
-
-    if (-not (Test-Path -LiteralPath $Paths.Texts -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $Paths.I18nJar -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $Paths.GuiJar -PathType Leaf)) {
-        return $false
-    }
-
-    $expectedTextsHash = Get-FileHashHex $SourceTexts
-    if ((Get-FileHashHex $Paths.Texts) -ne $expectedTextsHash) {
-        return $false
-    }
-
-    if ((Get-ZipEntryHash -ArchivePath $Paths.I18nJar -EntryName 'texts_en.properties') -ne $expectedTextsHash) {
-        return $false
-    }
-
-    foreach ($font in $FontNames) {
-        $sourceFont = Join-Path $SourceFonts $font
-        $expectedFontHash = Get-FileHashHex $sourceFont
-        if (-not $expectedFontHash) {
-            return $false
-        }
-
-        $entryName = "theme/fonts/$font"
-        if ((Get-ZipEntryHash -ArchivePath $Paths.GuiJar -EntryName $entryName) -ne $expectedFontHash) {
-            return $false
-        }
-    }
-
-    return $true
+    param([hashtable]$Paths, [string]$SourceTexts, [string]$SourceFonts)
+    if (-not (Test-Path -LiteralPath $Paths.I18nJar -PathType Leaf) -or
+        -not (Test-Path -LiteralPath $Paths.GuiJar -PathType Leaf)) { return $false }
+    try { return (Test-InstalledHashes $Paths $SourceTexts $SourceFonts) }
+    catch { return $false }
 }
 
-function Read-InstallState {
-    param([string]$StateFile)
-
-    if (-not (Test-Path -LiteralPath $StateFile -PathType Leaf)) {
-        return $null
+function Test-InstalledHashes {
+    param([hashtable]$Paths, [string]$SourceTexts, [string]$SourceFonts)
+    $textHash = Get-FileHashHex $SourceTexts
+    if ((Get-FileHashHex $Paths.Texts) -ne $textHash) { return $false }
+    $texts = Get-ZipHashes $Paths.I18nJar @('texts_en.properties')
+    if ($texts['texts_en.properties'] -ne $textHash) { return $false }
+    $names = @($FontNames | ForEach-Object { "theme/fonts/$_" })
+    $hashes = Get-ZipHashes $Paths.GuiJar $names
+    foreach ($font in $FontNames) {
+        $expected = Get-FileHashHex (Join-Path $SourceFonts $font)
+        if (-not $expected -or $hashes["theme/fonts/$font"] -ne $expected -or
+            (Get-FileHashHex (Join-Path $Paths.FontsDir $font)) -ne $expected) { return $false }
     }
-
-    try {
-        return (Get-Content -LiteralPath $StateFile -Raw -Encoding UTF8 | ConvertFrom-Json)
-    }
-    catch {
-        Write-Host "Предупреждение: файл состояния повреждён: $StateFile" -ForegroundColor Yellow
-        return $null
-    }
+    return $true
 }
 
 function Find-LegacyBackup {
@@ -208,7 +110,9 @@ function Find-LegacyBackup {
         Sort-Object Name -Descending |
         Where-Object {
             (Test-Path -LiteralPath (Join-Path $_.FullName 'i18n_en.jar')) -and
-            (Test-Path -LiteralPath (Join-Path $_.FullName 'gui.jar'))
+            (Test-Path -LiteralPath (Join-Path $_.FullName 'gui.jar')) -and
+            -not (Test-Path -LiteralPath (Join-Path $_.FullName '.incomplete')) -and
+            -not (Test-Path -LiteralPath (Join-Path $_.FullName '.restored'))
         } |
         Select-Object -First 1
 
@@ -216,93 +120,6 @@ function Find-LegacyBackup {
         return $candidate.FullName
     }
     return $null
-}
-
-function Save-InstallState {
-    param(
-        [string]$StateFile,
-        [string]$BackupDir,
-        [bool]$TextsExisted,
-        [bool]$FontsDirExisted,
-        [string]$Version
-    )
-
-    $state = [ordered]@{
-        Product          = $ProductName
-        Version          = $Version
-        InstalledAt      = (Get-Date).ToString('o')
-        BackupDirectory  = $BackupDir
-        TextsFileExisted = $TextsExisted
-        FontsDirExisted  = $FontsDirExisted
-    }
-
-    $state | ConvertTo-Json -Depth 4 |
-        Set-Content -LiteralPath $StateFile -Encoding UTF8
-}
-
-function Restore-OriginalFiles {
-    param(
-        [hashtable]$Paths,
-        $State
-    )
-
-    $backupDir = $null
-    if ($State -and $State.BackupDirectory) {
-        $backupDir = [string]$State.BackupDirectory
-    }
-    else {
-        $backupDir = Find-LegacyBackup $Paths.Root
-    }
-
-    if (-not $backupDir -or -not (Test-Path -LiteralPath $backupDir -PathType Container)) {
-        throw 'Не найдена резервная копия исходных файлов. Восстановление отменено, чтобы не повредить игру.'
-    }
-
-    $backupI18n = Join-Path $backupDir 'i18n_en.jar'
-    $backupGui = Join-Path $backupDir 'gui.jar'
-
-    if (-not (Test-Path -LiteralPath $backupI18n -PathType Leaf) -or
-        -not (Test-Path -LiteralPath $backupGui -PathType Leaf)) {
-        throw "В резервной копии отсутствуют обязательные архивы: $backupDir"
-    }
-
-    Write-Step 'Восстановление архивов игры'
-    Copy-Item -LiteralPath $backupI18n -Destination $Paths.I18nJar -Force
-    Copy-Item -LiteralPath $backupGui -Destination $Paths.GuiJar -Force
-
-    $backupTexts = Join-Path $backupDir 'texts_en.properties'
-    if (Test-Path -LiteralPath $backupTexts -PathType Leaf) {
-        Copy-Item -LiteralPath $backupTexts -Destination $Paths.Texts -Force
-    }
-    elseif ($State -and
-            $State.PSObject.Properties.Name -contains 'TextsFileExisted' -and
-            -not [bool]$State.TextsFileExisted) {
-        Remove-Item -LiteralPath $Paths.Texts -Force -ErrorAction SilentlyContinue
-    }
-
-    $backupFonts = Join-Path $backupDir 'fonts'
-    if (Test-Path -LiteralPath $backupFonts -PathType Container) {
-        if (Test-Path -LiteralPath $Paths.FontsDir) {
-            Remove-Item -LiteralPath $Paths.FontsDir -Recurse -Force
-        }
-
-        New-Item -ItemType Directory -Path (Split-Path -Parent $Paths.FontsDir) -Force | Out-Null
-        Copy-Item -LiteralPath $backupFonts -Destination $Paths.FontsDir -Recurse -Force
-    }
-    elseif ($State -and
-            $State.PSObject.Properties.Name -contains 'FontsDirExisted' -and
-            -not [bool]$State.FontsDirExisted) {
-        Remove-Item -LiteralPath $Paths.FontsDir -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    Remove-Item -LiteralPath $Paths.StateFile -Force -ErrorAction SilentlyContinue
-
-    if (Test-Path -LiteralPath $backupDir -PathType Container) {
-        Remove-Item -LiteralPath $backupDir -Recurse -Force
-    }
-
-    Write-Host "`nИсходные файлы восстановлены." -ForegroundColor Green
-    Write-Host 'Резервная копия удалена.' -ForegroundColor Green
 }
 
 function Test-WakfuGameRoot([string]$Candidate) {
@@ -391,7 +208,7 @@ function Find-WakfuGamePath {
     }
 
     if ($valid.Count -gt 1) {
-        Write-Host "`nНайдено несколько установок WAKFU:" -ForegroundColor Yellow
+        Write-Status Warning 'Найдено несколько установок WAKFU'
 
         for ($i = 0; $i -lt $valid.Count; $i++) {
             Write-Host ("{0}. {1}" -f ($i + 1), $valid[$i])
@@ -453,255 +270,250 @@ function Assert-WakfuIsClosed([string]$GameRoot) {
     }
 }
 
+
+
+function Read-InstallState([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
+    try {
+        $state = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($property in @('BackupDirectory','TextsFileExisted','FontsDirExisted')) {
+            if ($state.PSObject.Properties.Name -notcontains $property) { throw "Отсутствует поле $property" }
+        }
+        return $state
+    }
+    catch { throw "Файл состояния повреждён: $Path. Сохраните резервные копии перед ручной проверкой." }
+}
+
+function Assert-BackupDirectory {
+    param([string]$Root, [string]$BackupDir)
+    $rootFull = [System.IO.Path]::GetFullPath($Root).TrimEnd('\')
+    $full = [System.IO.Path]::GetFullPath($BackupDir).TrimEnd('\')
+    $parent = [System.IO.Path]::GetDirectoryName($full)
+    $name = [System.IO.Path]::GetFileName($full)
+    if (-not [string]::Equals($parent, $rootFull, [StringComparison]::OrdinalIgnoreCase) -or
+        $name -notmatch '^WAKFU_Russian_backup(?:_[A-Za-z0-9_-]+)?$' -or
+        -not (Test-Path -LiteralPath $full -PathType Container)) {
+        throw 'Путь резервной копии недопустим или папка отсутствует.'
+    }
+    $item = Get-Item -LiteralPath $full -Force
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+        throw 'Резервная папка является ссылкой. Операция остановлена.'
+    }
+    if (Test-Path -LiteralPath (Join-Path $full '.incomplete')) { throw 'Резервная копия не завершена.' }
+    foreach ($file in @('i18n_en.jar','gui.jar')) {
+        $path = Join-Path $full $file
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "В резервной копии отсутствует $file." }
+        $entry = Get-Item -LiteralPath $path -Force
+        if (($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Резервный файл является ссылкой.' }
+    }
+    return $full
+}
+
+function New-OriginalBackup([hashtable]$Paths) {
+    $dir = Join-Path $Paths.Root ($BackupPrefix + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + [guid]::NewGuid().ToString('N').Substring(0,8))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    New-Item -ItemType File -Path (Join-Path $dir '.incomplete') | Out-Null
+    Copy-Item -LiteralPath $Paths.I18nJar -Destination (Join-Path $dir 'i18n_en.jar')
+    Copy-Item -LiteralPath $Paths.GuiJar -Destination (Join-Path $dir 'gui.jar')
+    $textsExisted = Test-Path -LiteralPath $Paths.Texts -PathType Leaf
+    $fontsExisted = Test-Path -LiteralPath $Paths.FontsDir -PathType Container
+    if ($textsExisted) { Copy-Item -LiteralPath $Paths.Texts -Destination (Join-Path $dir 'texts_en.properties') }
+    if ($fontsExisted) { Copy-Item -LiteralPath $Paths.FontsDir -Destination (Join-Path $dir 'fonts') -Recurse }
+    Remove-Item -LiteralPath (Join-Path $dir '.incomplete') -Force
+    return @{ BackupDirectory = $dir; TextsFileExisted = $textsExisted; FontsDirExisted = $fontsExisted }
+}
+
+function Save-InstallState {
+    param([hashtable]$Paths, $Backup, [string]$Version)
+    [ordered]@{
+        Product = $ProductName
+        Version = $Version
+        InstalledAt = (Get-Date).ToString('o')
+        BackupDirectory = $Backup.BackupDirectory
+        TextsFileExisted = [bool]$Backup.TextsFileExisted
+        FontsDirExisted = [bool]$Backup.FontsDirExisted
+    } | ConvertTo-Json | Set-Content -LiteralPath $Paths.StateFile -Encoding UTF8
+}
+
+function Invoke-FileTransaction {
+    param([hashtable]$Paths, [scriptblock]$Action)
+    # Snapshot only files managed by the installer, including state.
+    $targets = @($Paths.I18nJar, $Paths.GuiJar, $Paths.Texts, $Paths.StateFile)
+    $targets += @($FontNames | ForEach-Object { Join-Path $Paths.FontsDir $_ })
+    $temp = Join-Path $Paths.Root ('.wakfu-transaction-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $temp | Out-Null
+    $snapshots = @{}
+    $started = $false
+    $keep = $false
+    try {
+        for ($i = 0; $i -lt $targets.Count; $i++) {
+            $target = $targets[$i]
+            if (Test-Path -LiteralPath $target -PathType Leaf) {
+                $copy = Join-Path $temp ([string]$i)
+                Copy-Item -LiteralPath $target -Destination $copy
+                $snapshots[$target] = $copy
+            }
+            else { $snapshots[$target] = $null }
+        }
+        $snapshots | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $temp 'manifest.json') -Encoding UTF8
+        $started = $true
+        & $Action
+    }
+    catch {
+        $failure = $_
+        if ($started) {
+            Write-Status Warning 'Операция прервана. Возвращаем файлы к предыдущему состоянию.'
+            foreach ($target in $targets) {
+                try {
+                    if ($snapshots[$target]) {
+                        New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                        Copy-Item -LiteralPath $snapshots[$target] -Destination $target -Force
+                    }
+                    elseif (Test-Path -LiteralPath $target -PathType Leaf) {
+                        Remove-Item -LiteralPath $target -Force
+                    }
+                }
+                catch { $keep = $true; Write-Status Error "Не удалось восстановить: $target" }
+            }
+            if ($keep) { Write-Status Warning "Копии для ручного восстановления сохранены в $temp" }
+        }
+        throw $failure
+    }
+    finally {
+        if (-not $keep) { Remove-Item -LiteralPath $temp -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+function Restore-OriginalFiles {
+    param([hashtable]$Paths, $Backup)
+    $dir = Assert-BackupDirectory $Paths.Root $Backup.BackupDirectory
+    if ($Backup.FontsDirExisted -and -not (Test-Path -LiteralPath (Join-Path $dir 'fonts') -PathType Container)) {
+        throw 'В резервной копии отсутствует папка исходных шрифтов.'
+    }
+    Copy-Item -LiteralPath (Join-Path $dir 'i18n_en.jar') -Destination $Paths.I18nJar -Force
+    Copy-Item -LiteralPath (Join-Path $dir 'gui.jar') -Destination $Paths.GuiJar -Force
+    $textBackup = Join-Path $dir 'texts_en.properties'
+    if ($Backup.TextsFileExisted) {
+        if (-not (Test-Path -LiteralPath $textBackup -PathType Leaf)) { throw 'В копии отсутствует исходный файл текста.' }
+        Copy-Item -LiteralPath $textBackup -Destination $Paths.Texts -Force
+    }
+    else { Remove-Item -LiteralPath $Paths.Texts -Force -ErrorAction SilentlyContinue }
+    foreach ($font in $FontNames) {
+        $source = Join-Path (Join-Path $dir 'fonts') $font
+        $target = Join-Path $Paths.FontsDir $font
+        if ($Backup.FontsDirExisted -and (Test-Path -LiteralPath $source -PathType Leaf)) {
+            New-Item -ItemType Directory -Path $Paths.FontsDir -Force | Out-Null
+            Copy-Item -LiteralPath $source -Destination $target -Force
+        }
+        else { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }
+    }
+    if (-not $Backup.FontsDirExisted -and (Test-Path -LiteralPath $Paths.FontsDir -PathType Container) -and
+        @(Get-ChildItem -LiteralPath $Paths.FontsDir -Force).Count -eq 0) {
+        Remove-Item -LiteralPath $Paths.FontsDir -Force
+    }
+    Remove-Item -LiteralPath $Paths.StateFile -Force -ErrorAction SilentlyContinue
+}
+
 try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-
-    $packageRoot = $PSScriptRoot
-    $sourceContents = Join-Path $packageRoot 'app\contents'
+    Write-Host ''
+    Write-Host '============================================' -ForegroundColor DarkCyan
+    Write-Host " $ProductName" -ForegroundColor Cyan
+    Write-Host '============================================' -ForegroundColor DarkCyan
+    $sourceContents = Join-Path $PSScriptRoot 'app\contents'
     $sourceTexts = Join-Path $sourceContents 'i18n\texts_en.properties'
     $sourceFonts = Join-Path $sourceContents 'gui_jar\theme\fonts'
-
-    if (-not (Test-Path -LiteralPath $sourceTexts -PathType Leaf)) {
-        throw "Не найден файл перевода: $sourceTexts`nПапка app должна находиться рядом со скриптом."
+    $packageVersion = Get-PackageVersion $PSScriptRoot
+    foreach ($file in @($sourceTexts) + @($FontNames | ForEach-Object { Join-Path $sourceFonts $_ })) {
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "В пакете отсутствует файл: $file" }
     }
-
-    foreach ($font in $FontNames) {
-        $fontPath = Join-Path $sourceFonts $font
-        if (-not (Test-Path -LiteralPath $fontPath -PathType Leaf)) {
-            throw "Не найден файл шрифта: $fontPath"
-        }
-    }
-
-    $packageVersion = Get-PackageVersion -PackageRoot $packageRoot
-
+    Write-Status Step 'Определение папки игры'
     if ([string]::IsNullOrWhiteSpace($GamePath)) {
-        Write-Step 'Поиск установленной игры WAKFU'
         $GamePath = Find-WakfuGamePath
-
-        if ($GamePath) {
-            Write-Host "Игра найдена: $GamePath" -ForegroundColor Green
-        }
-        else {
-            Write-Host 'Автоматически найти игру не удалось.' -ForegroundColor Yellow
-            Write-Host 'Укажите корневую папку, внутри которой находится каталог contents.'
-            $GamePath = Read-Host 'Путь к папке WAKFU'
-        }
+        if (-not $GamePath) { $GamePath = Read-Host 'Укажите корневую папку WAKFU' }
     }
-
-    $GamePath = [System.IO.Path]::GetFullPath($GamePath.Trim('"'))
-
-    if (-not (Test-Path -LiteralPath $GamePath -PathType Container)) {
-        throw "Папка игры не найдена: $GamePath"
-    }
-
+    $GamePath = [IO.Path]::GetFullPath($GamePath.Trim('"'))
+    if (-not (Test-WakfuGameRoot $GamePath)) { throw "Папка WAKFU не распознана: $GamePath" }
     $paths = Get-InstallPaths $GamePath
-
-    foreach ($required in @($paths.I18nJar, $paths.GuiJar)) {
-        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
-            throw "Не найден обязательный файл игры: $required`nУкажите корневую папку клиента WAKFU."
-        }
-    }
-
-    $isInstalled = Test-RussianInstalled -Paths $paths -SourceTexts $sourceTexts -SourceFonts $sourceFonts
+    Write-Status OK "Игра: $GamePath"
+    if ($packageVersion) { Write-Status Info "Версия пакета: $packageVersion" }
     $state = Read-InstallState $paths.StateFile
-
-    $installedVersion = $null
-    if ($state -and ($state.PSObject.Properties.Name -contains 'Version')) {
-        $raw = [string]$state.Version
-        if (-not [string]::IsNullOrWhiteSpace($raw)) {
-            $installedVersion = $raw
+    $installed = Test-RussianInstalled $paths $sourceTexts $sourceFonts
+    if ($installed) { Write-Status OK 'Файлы перевода и шрифтов совпадают с пакетом.' }
+    elseif ($state) { Write-Status Warning 'Обнаружена предыдущая установка.' }
+    else { Write-Status Info 'Текущий перевод не обнаружен.' }
+    if ($state -and $state.PSObject.Properties.Name -contains 'Version' -and $state.Version) {
+        Write-Status Info "Установленная версия: $($state.Version)"
+        if ($installed -and $packageVersion -and $state.Version -ne $packageVersion) {
+            Write-Status Info 'Версия в метаданных отличается. Для обновления выберите 1.'
         }
     }
-
     Write-Host ''
-    Write-Host '============================================' -ForegroundColor DarkCyan
-    Write-Host ' WAKFU Russian Community Localization' -ForegroundColor Cyan
-    Write-Host '============================================' -ForegroundColor DarkCyan
-
-    if ($isInstalled) {
-        if ($installedVersion) {
-            Write-Host "Статус: русификатор УСТАНОВЛЕН (версия $installedVersion)." -ForegroundColor Green
-        }
-        else {
-            Write-Host 'Статус: русификатор УСТАНОВЛЕН.' -ForegroundColor Green
-        }
-
-        if ($installedVersion -and $packageVersion) {
-            try {
-                $instVer = [version]$installedVersion
-                $pkgVer = [version]$packageVersion
-                if ($pkgVer -gt $instVer) {
-                    Write-Host "Доступно обновление: $installedVersion -> $packageVersion" -ForegroundColor Yellow
-                }
-                elseif ($pkgVer -lt $instVer) {
-                    Write-Host "Установленная версия ($installedVersion) старше версии пакета ($packageVersion)." -ForegroundColor Yellow
-                }
-                else {
-                    Write-Host 'Версия пакета совпадает с установленной.' -ForegroundColor Green
-                }
-            }
-            catch {
-                Write-Host "Не удалось сравнить версии: '$installedVersion' и '$packageVersion'." -ForegroundColor Yellow
-            }
-        }
-        $defaultChoice = '2'
-    }
-    else {
-        if ($installedVersion) {
-            Write-Host "Статус: установлена другая версия ($installedVersion)." -ForegroundColor Yellow
-            if ($packageVersion) {
-                Write-Host "Доступна версия пакета: $packageVersion." -ForegroundColor DarkGray
-            }
-            Write-Host 'Выберите действие «1» для обновления.' -ForegroundColor Yellow
-        }
-        else {
-            Write-Host 'Статус: русификатор не обнаружен.' -ForegroundColor Yellow
-            if ($packageVersion) {
-                Write-Host "Версия пакета: $packageVersion." -ForegroundColor DarkGray
-            }
-        }
-        $defaultChoice = '1'
-    }
-
-    Write-Host ''
-    Write-Host '1. Установить русификатор'
-    Write-Host '2. Восстановить исходные файлы'
-
-    $choice = Read-Host "Выберите действие [по умолчанию: $defaultChoice]"
-
-    if ([string]::IsNullOrWhiteSpace($choice)) {
-        $choice = $defaultChoice
-    }
-
+    Write-Host '  1. Установить или обновить перевод'
+    Write-Host '  2. Восстановить оригинальные файлы'
+    Write-Host '  0. Выход'
+    $default = if ($installed) { '0' } else { '1' }
+    $choice = Read-Host "Выберите действие [$default]"
+    if ([string]::IsNullOrWhiteSpace($choice)) { $choice = $default }
     switch ($choice.Trim()) {
+        '0' { Write-Status Info 'Выход.' }
         '1' {
-            Assert-WakfuIsClosed -GameRoot $GamePath
-
-            $legacyBackup = Find-LegacyBackup $GamePath
-            $stateBackupDir = $null
-            if ($state -and ($state.PSObject.Properties.Name -contains 'BackupDirectory')) {
-                $candidate = [string]$state.BackupDirectory
-                if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Container)) {
-                    $stateBackupDir = $candidate
-                }
-            }
-
-            $textsExisted = $false
-            $fontsDirExisted = $false
-            $backupDir = $null
-
-            if ($stateBackupDir) {
-                $backupDir = $stateBackupDir
-                if ($state.PSObject.Properties.Name -contains 'TextsFileExisted') {
-                    $textsExisted = [bool]$state.TextsFileExisted
-                }
-                if ($state.PSObject.Properties.Name -contains 'FontsDirExisted') {
-                    $fontsDirExisted = [bool]$state.FontsDirExisted
-                }
-                if ($isInstalled) {
-                    Write-Host 'Русификатор уже установлен. Выполняется повторная установка.' -ForegroundColor Yellow
-                }
-                else {
-                    Write-Host 'Обнаружена предыдущая установка. Выполняется обновление.' -ForegroundColor Yellow
-                }
-            }
-            elseif ($legacyBackup) {
-                $backupDir = $legacyBackup
-                $textsExisted = $true
-                $fontsDirExisted = Test-Path -LiteralPath $paths.FontsDir -PathType Container
-                Save-InstallState `
-                    -StateFile $paths.StateFile `
-                    -BackupDir $backupDir `
-                    -TextsExisted $textsExisted `
-                    -FontsDirExisted $fontsDirExisted `
-                    -Version $packageVersion
-                Write-Host 'Найдена предыдущая установка без файла состояния. Резервная копия принята.' -ForegroundColor Yellow
-            }
-            elseif ($isInstalled) {
-                throw 'Русификатор обнаружен, но резервная копия оригиналов не найдена. Установка остановлена, чтобы не перезаписать оригиналы.'
-            }
+            Assert-WakfuIsClosed $GamePath
+            Write-Status Step 'Подготовка резервной копии'
+            $backup = $state
+            if ($backup) { $null = Assert-BackupDirectory $GamePath $backup.BackupDirectory }
             else {
-                $backupDir = Join-Path $GamePath $BackupPrefix
-
-                if (Test-Path -LiteralPath $backupDir) {
-                    throw "Резервная папка уже существует: $backupDir. Она не будет перезаписана. Сначала выполните восстановление или проверьте её содержимое."
+                $legacy = Find-LegacyBackup $GamePath
+                if ($legacy) {
+                    $null = Assert-BackupDirectory $GamePath $legacy
+                    $backup = @{ BackupDirectory = $legacy; TextsFileExisted = (Test-Path -LiteralPath (Join-Path $legacy 'texts_en.properties') -PathType Leaf); FontsDirExisted = (Test-Path -LiteralPath (Join-Path $legacy 'fonts') -PathType Container) }
                 }
-
-                New-Item -ItemType Directory -Path $backupDir | Out-Null
-
-                Write-Step 'Создание резервных копий оригиналов'
-                Copy-Item -LiteralPath $paths.I18nJar -Destination (Join-Path $backupDir 'i18n_en.jar')
-                Copy-Item -LiteralPath $paths.GuiJar -Destination (Join-Path $backupDir 'gui.jar')
-
-                $textsExisted = Test-Path -LiteralPath $paths.Texts -PathType Leaf
-                if ($textsExisted) {
-                    Copy-Item -LiteralPath $paths.Texts -Destination (Join-Path $backupDir 'texts_en.properties')
+                elseif ($installed) { throw 'Перевод установлен, но резервная копия не найдена. Установка остановлена.' }
+                else { $backup = New-OriginalBackup $paths }
+            }
+            Write-Status OK "Резервная копия: $($backup.BackupDirectory)"
+            Invoke-FileTransaction $paths {
+                Write-Status Step 'Установка текста'
+                Copy-Item -LiteralPath $sourceTexts -Destination $paths.Texts -Force
+                Set-ZipEntries $paths.I18nJar @{ 'texts_en.properties' = $sourceTexts }
+                Write-Status Step 'Установка шрифтов'
+                New-Item -ItemType Directory -Path $paths.FontsDir -Force | Out-Null
+                $entries = @{}
+                foreach ($font in $FontNames) {
+                    $source = Join-Path $sourceFonts $font
+                    Copy-Item -LiteralPath $source -Destination (Join-Path $paths.FontsDir $font) -Force
+                    $entries["theme/fonts/$font"] = $source
                 }
-
-                $fontsDirExisted = Test-Path -LiteralPath $paths.FontsDir -PathType Container
-                if ($fontsDirExisted) {
-                    Copy-Item -LiteralPath $paths.FontsDir -Destination (Join-Path $backupDir 'fonts') -Recurse
-                }
-
-                Save-InstallState `
-                    -StateFile $paths.StateFile `
-                    -BackupDir $backupDir `
-                    -TextsExisted $textsExisted `
-                    -FontsDirExisted $fontsDirExisted `
-                    -Version $packageVersion
+                Set-ZipEntries $paths.GuiJar $entries
+                Write-Status Step 'Проверка результата'
+                if (-not (Test-RussianInstalled $paths $sourceTexts $sourceFonts)) { throw 'Контрольные суммы не совпали.' }
+                Save-InstallState $paths $backup $packageVersion
             }
-
-            Write-Step 'Установка файла локализации'
-            New-Item -ItemType Directory -Path $paths.I18nDir -Force | Out-Null
-            Copy-Item -LiteralPath $sourceTexts -Destination $paths.Texts -Force
-            Set-ZipFileEntry -ArchivePath $paths.I18nJar -SourceFile $sourceTexts -EntryName 'texts_en.properties'
-
-            Write-Step 'Установка шрифтов'
-            New-Item -ItemType Directory -Path $paths.FontsDir -Force | Out-Null
-
-            foreach ($font in $FontNames) {
-                $sourceFont = Join-Path $sourceFonts $font
-                Copy-Item -LiteralPath $sourceFont -Destination (Join-Path $paths.FontsDir $font) -Force
-                Set-ZipFileEntry -ArchivePath $paths.GuiJar -SourceFile $sourceFont -EntryName "theme/fonts/$font"
-            }
-
-            if (-not (Test-RussianInstalled -Paths $paths -SourceTexts $sourceTexts -SourceFonts $sourceFonts)) {
-                throw 'Проверка после установки не пройдена. Проверьте файлы игры и резервную копию.'
-            }
-
-            Save-InstallState `
-                -StateFile $paths.StateFile `
-                -BackupDir $backupDir `
-                -TextsExisted $textsExisted `
-                -FontsDirExisted $fontsDirExisted `
-                -Version $packageVersion
-
-            Write-Host "`nРусификатор успешно установлен." -ForegroundColor Green
-            if ($packageVersion) {
-                Write-Host "Версия: $packageVersion" -ForegroundColor Green
-            }
-            Write-Host "Резервная копия оригиналов: $backupDir"
+            Write-Status OK 'Перевод установлен.'
         }
-
         '2' {
-            Assert-WakfuIsClosed -GameRoot $GamePath
-
-            if (-not $isInstalled -and -not $state) {
-                Write-Host "`nУстановленный русификатор не обнаружен. Восстанавливать нечего." -ForegroundColor Yellow
+            Assert-WakfuIsClosed $GamePath
+            $backup = $state
+            if (-not $backup) {
+                $legacy = Find-LegacyBackup $GamePath
+                if ($legacy) {
+                    $backup = @{ BackupDirectory = $legacy; TextsFileExisted = (Test-Path -LiteralPath (Join-Path $legacy 'texts_en.properties') -PathType Leaf); FontsDirExisted = (Test-Path -LiteralPath (Join-Path $legacy 'fonts') -PathType Container) }
+                }
             }
-            else {
-                Restore-OriginalFiles -Paths $paths -State $state
+            if (-not $backup) { throw 'Резервная копия не найдена.' }
+            Write-Status Step 'Восстановление оригиналов'
+            Invoke-FileTransaction $paths { Restore-OriginalFiles $paths $backup }
+            try {
+                New-Item -ItemType File -Path (Join-Path $backup.BackupDirectory '.restored') -Force | Out-Null
             }
+            catch { Write-Status Warning 'Не удалось пометить копию как восстановленную.' }
+            Write-Status OK "Оригиналы восстановлены. Резервная копия сохранена: $($backup.BackupDirectory)"
         }
-
-        default {
-            Write-Host 'Неизвестный пункт меню. Ничего не изменено.' -ForegroundColor Yellow
-        }
+        default { Write-Status Warning 'Неизвестный пункт меню. Изменений нет.'; exit 1 }
     }
 }
 catch {
-    Write-Host "`nОШИБКА: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host 'Игра не должна запускаться во время установки или восстановления.'
+    Write-Status Error $_.Exception.Message
     exit 1
 }

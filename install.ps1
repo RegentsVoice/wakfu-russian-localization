@@ -1,4 +1,4 @@
-
+﻿
 $ErrorActionPreference = 'Stop'
 
 $repo = 'RegentsVoice/wakfu-russian-localization'
@@ -22,19 +22,10 @@ $temp = Join-Path ([IO.Path]::GetTempPath()) (
     'WakfuRuLocalization_' + [guid]::NewGuid().ToString('N')
 )
 
-function Write-Info {
-    param([string]$Message)
-    Write-Host $Message -ForegroundColor Cyan
-}
-
-function Write-Success {
-    param([string]$Message)
-    Write-Host $Message -ForegroundColor Green
-}
-
-function Write-Failure {
-    param([string]$Message)
-    Write-Host $Message -ForegroundColor Red
+function Write-Status {
+    param([ValidateSet('Info','OK','Warning','Error','Step')][string]$Kind, [string]$Message)
+    $colors = @{ Info = 'Gray'; OK = 'Green'; Warning = 'Yellow'; Error = 'Red'; Step = 'Cyan' }
+    Write-Host ("[{0}] {1}" -f $Kind, $Message) -ForegroundColor ($colors[$Kind])
 }
 
 function Get-RemoteVersion {
@@ -72,12 +63,20 @@ try {
         ).Trim().TrimStart([char]0xFEFF)
     }
 
-    $hasLocalPackage = (
-        (Test-Path -LiteralPath $localScriptPath -PathType Leaf) -and
-        (Test-Path -LiteralPath $localVersionPath -PathType Leaf)
-    )
+    $updateMarker = Join-Path $local '.updating'
+    $hasLocalPackage = -not (Test-Path -LiteralPath $updateMarker)
+    foreach ($file in $files) {
+        $localFile = Join-Path $local ($file -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $localFile -PathType Leaf)) {
+            $hasLocalPackage = $false
+            break
+        }
+    }
 
     $remoteVersion = Get-RemoteVersion
+    if (-not $remoteVersion -and $hasLocalPackage) {
+        Write-Status Warning 'GitHub недоступен. Используется локальный пакет.'
+    }
 
     $needDownload = (
         -not $hasLocalPackage -or
@@ -90,16 +89,16 @@ try {
     if ($needDownload) {
         if ($remoteVersion) {
             if ($localVersion) {
-                Write-Info "Доступна новая версия: $remoteVersion."
-                Write-Info 'Загрузка обновления...'
+                Write-Status Info "Доступна новая версия: $remoteVersion."
+                Write-Status Step 'Загрузка обновления'
             }
             else {
-                Write-Info "Доступна версия русификатора: $remoteVersion."
-                Write-Info "Загрузка пакета ($($files.Count) файлов)..."
+                Write-Status Info "Доступна версия русификатора: $remoteVersion."
+                Write-Status Step "Загрузка пакета ($($files.Count) файлов)"
             }
         }
         else {
-            Write-Info "Загрузка пакета ($($files.Count) файлов)..."
+            Write-Status Step "Загрузка пакета ($($files.Count) файлов)"
         }
 
         New-Item -ItemType Directory -Path $temp -Force | Out-Null
@@ -128,7 +127,7 @@ try {
 
             $downloaded++
 
-            Write-Host "[$downloaded/$($files.Count)] $file" -ForegroundColor Gray
+            Write-Status Info "[$downloaded/$($files.Count)] $file"
         }
 
         $stagedScript = Join-Path $temp 'script.ps1'
@@ -154,7 +153,10 @@ try {
             throw 'Версия загруженного пакета не совпадает с версией GitHub.'
         }
 
-        foreach ($file in $files) {
+        # Publish the version last so an interrupted copy triggers a fresh download.
+        $publishFiles = @($files | Where-Object { $_ -ne 'app/version' }) + @('app/version')
+        New-Item -ItemType File -Path $updateMarker -Force | Out-Null
+        foreach ($file in $publishFiles) {
             $relativePath = $file -replace '/', '\'
             $source = Join-Path $temp $relativePath
             $destination = Join-Path $local $relativePath
@@ -169,8 +171,9 @@ try {
                 -Destination $destination `
                 -Force
         }
+        Remove-Item -LiteralPath $updateMarker -Force
 
-        Write-Success "Пакет версии $stagedVersion успешно загружен."
+        Write-Status OK "Пакет версии $stagedVersion загружен."
     }
 
     if (-not (Test-Path -LiteralPath $localScriptPath -PathType Leaf)) {
@@ -178,7 +181,7 @@ try {
     }
 
     Write-Host ''
-    Write-Info 'Запуск Wakfu Russian Localization...'
+    Write-Status Step 'Запуск установщика'
     Write-Host ''
 
     if ($PSVersionTable.PSEdition -eq 'Core') {
@@ -202,7 +205,8 @@ try {
 }
 catch {
     Write-Host ''
-    Write-Failure "Ошибка установки: $($_.Exception.Message)"
+    Write-Status Error $_.Exception.Message
+    throw
 }
 finally {
     if (Test-Path -LiteralPath $temp) {
