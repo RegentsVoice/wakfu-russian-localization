@@ -260,17 +260,22 @@ function Find-WakfuGamePath {
     return $null
 }
 
-function Assert-WakfuIsClosed([string]$GameRoot) {
+function Test-WakfuProcess {
+    param($Process, [string]$GameRoot)
     $root = [System.IO.Path]::GetFullPath($GameRoot).TrimEnd('\') + '\'
-
-    $knownNames = @(
-        'wakfu.exe',
-        'wakfu',
-        'wakfuclient.exe',
-        'wakfuclient',
-        'wakfu-launcher.exe',
-        'wakfulauncher.exe'
+    $name = [string]$Process.Name
+    if ($name -match '^wakfu(?:[-_ ]?launcher|client)?(?:\.exe)?$') { return $true }
+    if ($name -notmatch '^javaw?(?:\.exe)?$') { return $false }
+    $exe = [string]$Process.ExecutablePath
+    $cmd = [string]$Process.CommandLine
+    return [bool](
+        ($exe -and $exe.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) -or
+        ($cmd -and ($cmd.IndexOf($root, [System.StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+            $cmd -match '\b(?:com\.ankama\.wakfu|wakfu(?:client)?\.jar)\b'))
     )
+}
+
+function Assert-WakfuIsClosed([string]$GameRoot) {
 
     $running = @()
 
@@ -278,17 +283,8 @@ function Assert-WakfuIsClosed([string]$GameRoot) {
         $processes = Get-CimInstance -ClassName Win32_Process -ErrorAction Stop
 
         foreach ($proc in $processes) {
-            $name = [string]$proc.Name
-            $exe = [string]$proc.ExecutablePath
-            $cmd = [string]$proc.CommandLine
-
-            $pathMatch = (
-                ($exe -and $exe.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) -or
-                ($cmd -and $cmd.IndexOf($root, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
-            )
-
-            if ($pathMatch -or ($knownNames -contains $name.ToLowerInvariant())) {
-                $running += $name
+            if (Test-WakfuProcess $proc $GameRoot) {
+                $running += [string]$proc.Name
             }
         }
     }

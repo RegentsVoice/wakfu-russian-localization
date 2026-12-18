@@ -14,7 +14,7 @@
 2. Откройте PowerShell и выполните команду ниже. Обычно права администратора не нужны.
 
    ```powershell
-   irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1 | iex
+   irm ("https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1?u=" + [guid]::NewGuid().ToString('N')) | iex
    ```
 
 3. Дождитесь меню. Установщик найдёт игру автоматически или попросит указать её корневую папку, в которой находится `contents`.
@@ -25,7 +25,7 @@
 Если политика PowerShell блокирует запуск, можно выполнить команду в отдельном процессе с временным обходом политики:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1 | iex"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "irm ('https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1?u=' + [guid]::NewGuid().ToString('N')) | iex"
 ```
 
 Для локального запуска из папки репозитория используйте `Setup.bat`.
