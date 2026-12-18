@@ -1,5 +1,8 @@
 ﻿[CmdletBinding()]
-param([string]$GamePath)
+param(
+    [string]$GamePath,
+    [ValidateSet('Install','Restore')][string]$Action
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -13,6 +16,11 @@ function Write-Status {
     param([ValidateSet('Info','OK','Warning','Error','Step')][string]$Kind, [string]$Message)
     $colors = @{ Info = 'Gray'; OK = 'Green'; Warning = 'Yellow'; Error = 'Red'; Step = 'Cyan' }
     Write-Host ("[{0}] {1}" -f $Kind, $Message) -ForegroundColor $colors[$Kind]
+}
+
+function Write-OperationProgress {
+    param([string]$Status, [int]$Percent)
+    Write-Progress -Id 2 -Activity 'WAKFU Russian Community Localization' -Status $Status -PercentComplete $Percent
 }
 
 function Get-FileHashHex([string]$Path) {
@@ -190,10 +198,33 @@ function Find-WakfuGamePath {
             'WAKFU',
             'Ankama\Wakfu',
             'Ankama\WAKFU',
+            'Ankama\Launcher\Wakfu',
             'Wakfu\game'
         )) {
             $candidates.Add((Join-Path $root $relative))
         }
+    }
+
+    $steamRoots = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Steam'),
+        (Join-Path $env:ProgramFiles 'Steam')
+    )
+    $steamRegistry = Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue
+    if ($steamRegistry -and $steamRegistry.PSObject.Properties['SteamPath']) {
+        $steamRoots += [string]$steamRegistry.SteamPath
+    }
+    $libraries = @($steamRoots)
+    foreach ($steamRoot in $steamRoots) {
+        $libraryFile = Join-Path $steamRoot 'steamapps\libraryfolders.vdf'
+        if (Test-Path -LiteralPath $libraryFile -PathType Leaf) {
+            $vdf = Get-Content -LiteralPath $libraryFile -Raw
+            foreach ($match in [regex]::Matches($vdf, '"path"\s*"([^"]+)"')) {
+                $libraries += $match.Groups[1].Value.Replace('\\', '\')
+            }
+        }
+    }
+    foreach ($library in $libraries) {
+        if ($library) { $candidates.Add((Join-Path $library 'steamapps\common\Wakfu')) }
     }
 
     $valid = @(
@@ -337,7 +368,6 @@ function Save-InstallState {
 
 function Invoke-FileTransaction {
     param([hashtable]$Paths, [scriptblock]$Action)
-    # Snapshot only files managed by the installer, including state.
     $targets = @($Paths.I18nJar, $Paths.GuiJar, $Paths.Texts, $Paths.StateFile)
     $targets += @($FontNames | ForEach-Object { Join-Path $Paths.FontsDir $_ })
     $temp = Join-Path $Paths.Root ('.wakfu-transaction-' + [guid]::NewGuid().ToString('N'))
@@ -417,18 +447,21 @@ function Restore-OriginalFiles {
 try {
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    Write-Host ''
-    Write-Host '============================================' -ForegroundColor DarkCyan
-    Write-Host " $ProductName" -ForegroundColor Cyan
-    Write-Host '============================================' -ForegroundColor DarkCyan
+    if (-not $Action) {
+        Write-Host '============================================' -ForegroundColor DarkCyan
+        Write-Host " $ProductName" -ForegroundColor Cyan
+        Write-Host '============================================' -ForegroundColor DarkCyan
+    }
     $sourceContents = Join-Path $PSScriptRoot 'app\contents'
     $sourceTexts = Join-Path $sourceContents 'i18n\texts_en.properties'
     $sourceFonts = Join-Path $sourceContents 'gui_jar\theme\fonts'
     $packageVersion = Get-PackageVersion $PSScriptRoot
-    foreach ($file in @($sourceTexts) + @($FontNames | ForEach-Object { Join-Path $sourceFonts $_ })) {
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "В пакете отсутствует файл: $file" }
+    if ($Action -ne 'Restore') {
+        foreach ($file in @($sourceTexts) + @($FontNames | ForEach-Object { Join-Path $sourceFonts $_ })) {
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "В пакете отсутствует файл: $file" }
+        }
     }
-    Write-Status Step 'Определение папки игры'
+    if (-not $Action) { Write-Status Step 'Проверка установки WAKFU' }
     if ([string]::IsNullOrWhiteSpace($GamePath)) {
         $GamePath = Find-WakfuGamePath
         if (-not $GamePath) { $GamePath = Read-Host 'Укажите корневую папку WAKFU' }
@@ -436,31 +469,45 @@ try {
     $GamePath = [IO.Path]::GetFullPath($GamePath.Trim('"'))
     if (-not (Test-WakfuGameRoot $GamePath)) { throw "Папка WAKFU не распознана: $GamePath" }
     $paths = Get-InstallPaths $GamePath
-    Write-Status OK "Игра: $GamePath"
-    if ($packageVersion) { Write-Status Info "Версия пакета: $packageVersion" }
     $state = Read-InstallState $paths.StateFile
-    $installed = Test-RussianInstalled $paths $sourceTexts $sourceFonts
-    if ($installed) { Write-Status OK 'Файлы перевода и шрифтов совпадают с пакетом.' }
-    elseif ($state) { Write-Status Warning 'Обнаружена предыдущая установка.' }
-    else { Write-Status Info 'Текущий перевод не обнаружен.' }
-    if ($state -and $state.PSObject.Properties.Name -contains 'Version' -and $state.Version) {
-        Write-Status Info "Установленная версия: $($state.Version)"
-        if ($installed -and $packageVersion -and $state.Version -ne $packageVersion) {
-            Write-Status Info 'Версия в метаданных отличается. Для обновления выберите 1.'
-        }
+    if ($Action) {
+        $installed = if ($Action -eq 'Install') { Test-RussianInstalled $paths $sourceTexts $sourceFonts } else { $false }
+        $choice = if ($Action -eq 'Install') { '1' } else { '2' }
     }
-    Write-Host ''
-    Write-Host '  1. Установить или обновить перевод'
-    Write-Host '  2. Восстановить оригинальные файлы'
-    Write-Host '  0. Выход'
-    $default = if ($installed) { '0' } else { '1' }
-    $choice = Read-Host "Выберите действие [$default]"
-    if ([string]::IsNullOrWhiteSpace($choice)) { $choice = $default }
+    else {
+        $distribution = if ($GamePath -match '\\steamapps\\common\\') { 'Steam' } else { 'Ankama / вручную' }
+        Write-Status OK "WAKFU найдена ($distribution)"
+        Write-Status Info "Путь: $GamePath"
+        $installed = [bool]$state
+        if (-not $installed) { $installed = [bool](Find-LegacyBackup $GamePath) }
+        $installedVersion = if ($state -and $state.PSObject.Properties.Name -contains 'Version') { [string]$state.Version } else { $null }
+        if ($installed) {
+            Write-Status OK 'Русификатор установлен.'
+            Write-Status Info "Установленная версия: $(if ($installedVersion) { $installedVersion } else { 'неизвестна' })"
+        }
+        else { Write-Status Info 'Русификатор не установлен.' }
+        $update = $false
+        if ($installed -and $installedVersion -and $packageVersion) {
+            try { $update = [version]$packageVersion -gt [version]$installedVersion } catch { $update = $false }
+        }
+        if ($installed -and $packageVersion) { Write-Status Info "Версия пакета: $packageVersion" }
+        if ($update) { Write-Status Info 'Доступно обновление.' }
+        elseif ($installed -and $installedVersion) { Write-Status Info 'Обновление не требуется.' }
+        $label = if (-not $installed) { 'Установить русификатор' } elseif ($update) { 'Обновить русификатор' } else { 'Восстановить оригиналы' }
+        Write-Host ''
+        Write-Host "  1. $label"
+        Write-Host '  0. Выход'
+        $default = if ($installed -and -not $update) { '0' } else { '1' }
+        $choice = Read-Host "Выберите действие [$default]"
+        if ([string]::IsNullOrWhiteSpace($choice)) { $choice = $default }
+        if ($choice.Trim() -notin @('0','1')) { throw 'Неизвестный пункт меню.' }
+        if ($choice.Trim() -eq '1' -and $installed -and -not $update) { $choice = '2' }
+    }
     switch ($choice.Trim()) {
         '0' { Write-Status Info 'Выход.' }
         '1' {
             Assert-WakfuIsClosed $GamePath
-            Write-Status Step 'Подготовка резервной копии'
+            Write-OperationProgress 'Подготовка резервной копии' 5
             $backup = $state
             if ($backup) { $null = Assert-BackupDirectory $GamePath $backup.BackupDirectory }
             else {
@@ -472,12 +519,11 @@ try {
                 elseif ($installed) { throw 'Перевод установлен, но резервная копия не найдена. Установка остановлена.' }
                 else { $backup = New-OriginalBackup $paths }
             }
-            Write-Status OK "Резервная копия: $($backup.BackupDirectory)"
             Invoke-FileTransaction $paths {
-                Write-Status Step 'Установка текста'
+                Write-OperationProgress 'Установка текста' 30
                 Copy-Item -LiteralPath $sourceTexts -Destination $paths.Texts -Force
                 Set-ZipEntries $paths.I18nJar @{ 'texts_en.properties' = $sourceTexts }
-                Write-Status Step 'Установка шрифтов'
+                Write-OperationProgress 'Установка шрифтов' 55
                 New-Item -ItemType Directory -Path $paths.FontsDir -Force | Out-Null
                 $entries = @{}
                 foreach ($font in $FontNames) {
@@ -486,10 +532,11 @@ try {
                     $entries["theme/fonts/$font"] = $source
                 }
                 Set-ZipEntries $paths.GuiJar $entries
-                Write-Status Step 'Проверка результата'
+                Write-OperationProgress 'Проверка результата' 85
                 if (-not (Test-RussianInstalled $paths $sourceTexts $sourceFonts)) { throw 'Контрольные суммы не совпали.' }
                 Save-InstallState $paths $backup $packageVersion
             }
+            Write-Progress -Id 2 -Activity 'WAKFU Russian Community Localization' -Completed
             Write-Status OK 'Перевод установлен.'
         }
         '2' {
@@ -502,12 +549,13 @@ try {
                 }
             }
             if (-not $backup) { throw 'Резервная копия не найдена.' }
-            Write-Status Step 'Восстановление оригиналов'
+            Write-OperationProgress 'Восстановление оригиналов' 25
             Invoke-FileTransaction $paths { Restore-OriginalFiles $paths $backup }
             try {
                 New-Item -ItemType File -Path (Join-Path $backup.BackupDirectory '.restored') -Force | Out-Null
             }
             catch { Write-Status Warning 'Не удалось пометить копию как восстановленную.' }
+            Write-Progress -Id 2 -Activity 'WAKFU Russian Community Localization' -Completed
             Write-Status OK "Оригиналы восстановлены. Резервная копия сохранена: $($backup.BackupDirectory)"
         }
         default { Write-Status Warning 'Неизвестный пункт меню. Изменений нет.'; exit 1 }
@@ -516,4 +564,7 @@ try {
 catch {
     Write-Status Error $_.Exception.Message
     exit 1
+}
+finally {
+    Write-Progress -Id 2 -Activity 'WAKFU Russian Community Localization' -Completed
 }
