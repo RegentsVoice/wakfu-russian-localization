@@ -14,7 +14,7 @@
 2. Откройте PowerShell и выполните команду ниже. Обычно права администратора не нужны.
 
    ```powershell
-   irm ("https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1?u=" + [guid]::NewGuid().ToString('N')) | iex
+   irm https://raw.githubusercontent.com/RegentsVoice/wakfu-russian-localization/main/install.ps1 | iex
    ```
 
 3. Дождитесь меню. Установщик найдёт игру автоматически или попросит указать её корневую папку, в которой находится `contents`.
