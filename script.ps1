@@ -95,7 +95,6 @@ function Test-RussianInstalled {
 function Test-InstalledHashes {
     param([hashtable]$Paths, [string]$SourceTexts, [string]$SourceFonts)
     $textHash = Get-FileHashHex $SourceTexts
-    if ((Get-FileHashHex $Paths.Texts) -ne $textHash) { return $false }
     $texts = Get-ZipHashes $Paths.I18nJar @('texts_en.properties')
     if ($texts['texts_en.properties'] -ne $textHash) { return $false }
     $names = @($FontNames | ForEach-Object { "theme/fonts/$_" })
@@ -542,7 +541,6 @@ try {
             $updating = [bool]$state -or [bool]$legacy
             $installAction = {
                 Write-OperationProgress 'Установка текста' 30
-                Copy-Item -LiteralPath $sourceTexts -Destination $paths.Texts -Force
                 Set-ZipEntries $paths.I18nJar @{ 'texts_en.properties' = $sourceTexts }
                 Write-OperationProgress 'Установка шрифтов' 55
                 New-Item -ItemType Directory -Path $paths.FontsDir -Force | Out-Null
