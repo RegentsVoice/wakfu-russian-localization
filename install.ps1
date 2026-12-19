@@ -208,6 +208,22 @@ function Get-LocalVersion {
     return (Get-Content -LiteralPath $path -Raw -Encoding UTF8).Trim().TrimStart([char]0xFEFF)
 }
 
+function Clear-LocalPackage {
+    $expected = [IO.Path]::GetFullPath((Join-Path $env:LOCALAPPDATA 'WakfuRuLocalization')).TrimEnd('\')
+    $actual = [IO.Path]::GetFullPath($local).TrimEnd('\')
+    if (-not [string]::Equals($actual, $expected, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Некорректный путь к временной папке.'
+    }
+    if (Test-Path -LiteralPath $actual) {
+        $item = Get-Item -LiteralPath $actual -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Временная папка является ссылкой. Очистка пропущена.'
+        }
+        Remove-Item -LiteralPath $actual -Recurse -Force -ErrorAction Stop
+    }
+    if (Test-Path -LiteralPath $actual) { throw 'Не удалось очистить временную папку.' }
+}
+
 function Test-LocalPackage {
     if (Test-Path -LiteralPath (Join-Path $local '.updating')) { return $false }
     foreach ($file in $files) {
@@ -267,6 +283,7 @@ function Get-PackageFiles {
 }
 
 try {
+    Clear-LocalPackage
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     Write-Host '============================================' -ForegroundColor DarkCyan
     Write-Host ' WAKFU Russian Community Localization' -ForegroundColor Cyan
@@ -345,4 +362,6 @@ catch {
 }
 finally {
     Write-Progress -Id 1 -Activity 'Загрузка файлов' -Completed
+    try { Clear-LocalPackage }
+    catch { Write-Status Warning "Не удалось очистить временную папку: $local. $($_.Exception.Message)" }
 }
